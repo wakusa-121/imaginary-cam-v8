@@ -1,0 +1,1820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>imaginary cam</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=Zen+Kaku+Gothic+New:wght@300;400&display=swap');
+
+  :root {
+    --bg: #0e0c10;
+    --surface: #1a1720;
+    --border: rgba(255,255,255,0.08);
+    --text: #e8e0f0;
+    --muted: rgba(232,224,240,0.4);
+    --accent: #c9a7e8;
+    --accent2: #8bb8d4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.5;
+  }
+
+  header {
+    width: 100%;
+    padding: 20px 24px 12px;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .logo {
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 300;
+    font-style: italic;
+    font-size: 1.5rem;
+    color: var(--accent);
+    letter-spacing: 0.02em;
+  }
+
+  .logo-sub {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+
+  .app-wrapper {
+    width: 100%;
+    max-width: 480px;
+    padding: 0 16px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .mode-tabs {
+    display: flex;
+    gap: 2px;
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 4px;
+    border: 1px solid var(--border);
+  }
+
+  .mode-tab {
+    flex: 1;
+    padding: 10px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    font-size: 0.78rem;
+    letter-spacing: 0.1em;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+
+  .mode-tab.active {
+    background: rgba(201,167,232,0.12);
+    color: var(--accent);
+  }
+
+  .camera-container {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3/4;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #080608;
+    border: 1px solid var(--border);
+  }
+
+  #video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .char-overlay {
+    position: absolute;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .char-overlay:active { cursor: grabbing; }
+
+  .char-overlay img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    pointer-events: none;
+  }
+
+  .char-border {
+    position: absolute;
+    inset: 0;
+    border: 1.5px dashed rgba(201,167,232,0.4);
+    border-radius: 4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .char-overlay:hover .char-border,
+  .char-overlay.selected .char-border { opacity: 1; }
+
+  .char-overlay.selected .char-border {
+    border-color: rgba(201,167,232,0.9);
+    border-style: solid;
+  }
+
+  .resize-handle {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    background: var(--accent);
+    border-radius: 50%;
+    opacity: 0;
+    z-index: 10;
+    touch-action: none;
+    border: 2px solid var(--bg);
+    transition: opacity 0.15s;
+  }
+
+  .char-overlay:hover .resize-handle,
+  .char-overlay.selected .resize-handle { opacity: 0.9; }
+
+  /* 非選択時は操作不可を視覚的に示す */
+  .char-overlay.unselected { cursor: pointer; }
+  .char-overlay.unselected .resize-handle { display: none; }
+
+  /* カメラ上の選択ガイド */
+  .select-hint {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.62rem;
+    color: rgba(232,224,240,0.35);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 50;
+  }
+
+  .resize-handle.nw { top:-7px;    left:-7px;    cursor:nw-resize; }
+  .resize-handle.ne { top:-7px;    right:-7px;   cursor:ne-resize; }
+  .resize-handle.sw { bottom:-7px; left:-7px;    cursor:sw-resize; }
+  .resize-handle.se { bottom:-7px; right:-7px;   cursor:se-resize; }
+
+  .shadow-overlay {
+    position: absolute;
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+  }
+
+  .shadow-overlay:active { cursor: grabbing; }
+  .shadow-overlay canvas { display: block; }
+
+  .no-char-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .no-char-hint span { font-size: 2.5rem; opacity: 0.15; }
+  .no-char-hint p { font-size: 0.72rem; color: var(--muted); opacity: 0.6; letter-spacing: 0.08em; }
+
+  .flash {
+    position: absolute;
+    inset: 0;
+    background: white;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 100;
+    border-radius: 20px;
+  }
+
+  .flash.animate { animation: flash-anim 0.4s ease-out forwards; }
+
+  @keyframes flash-anim {
+    0% { opacity: 0.9; }
+    100% { opacity: 0; }
+  }
+
+  .controls {
+    background: var(--surface);
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .control-label {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    width: 70px;
+    flex-shrink: 0;
+  }
+
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 2px;
+    background: rgba(201,167,232,0.2);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 8px rgba(201,167,232,0.5);
+  }
+
+  .range-value {
+    font-size: 0.7rem;
+    color: var(--muted);
+    width: 32px;
+    text-align: right;
+  }
+
+  .section-label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  .hint {
+    font-size: 0.68rem;
+    color: rgba(232,224,240,0.25);
+    text-align: center;
+    letter-spacing: 0.06em;
+  }
+
+  .char-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .char-item-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+  }
+
+  .char-card {
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.02);
+    overflow: hidden;
+    transition: border-color 0.15s;
+    cursor: pointer;
+  }
+
+  .char-card.active-char {
+    border-color: rgba(201,167,232,0.6);
+    background: rgba(201,167,232,0.06);
+  }
+
+  .char-card .char-item-row {
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .light-panel {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 10px 12px;
+    border-top: 1px solid var(--border);
+    background: rgba(201,167,232,0.03);
+  }
+
+  .light-panel.open { display: flex; }
+
+  .light-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .light-label {
+    font-size: 0.66rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    width: 60px;
+    flex-shrink: 0;
+  }
+
+  .light-val {
+    font-size: 0.66rem;
+    color: var(--muted);
+    width: 28px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .dir-btns {
+    display: flex;
+    gap: 4px;
+  }
+
+  .dir-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .dir-btn:hover { border-color: rgba(201,167,232,0.4); color: var(--accent); }
+  .dir-btn.active { background: rgba(201,167,232,0.15); border-color: rgba(201,167,232,0.5); color: var(--accent); }
+
+  .btn-expand {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .btn-expand:hover { color: var(--accent); border-color: rgba(201,167,232,0.3); }
+  .btn-expand.open { color: var(--accent); }
+
+  .char-thumb {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #0e0c10;
+    flex-shrink: 0;
+  }
+
+  .char-name {
+    flex: 1;
+    font-size: 0.72rem;
+    color: var(--muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .opacity-mini {
+    width: 56px;
+    flex-shrink: 0;
+  }
+
+  .upload-area {
+    border: 1.5px dashed rgba(201,167,232,0.25);
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s;
+    position: relative;
+  }
+
+  .upload-area:hover { border-color: rgba(201,167,232,0.5); }
+
+  .upload-area input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .upload-text {
+    font-size: 0.75rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+  }
+
+  .upload-text span {
+    color: var(--accent);
+    display: block;
+    font-size: 0.9rem;
+    margin-bottom: 2px;
+  }
+
+  /* 固定シャッターバー */
+  .shutter-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 200;
+    display: flex;
+    gap: 10px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, rgba(14,12,16,0.97) 70%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  /* 固定バーに隠れないようボトムパディング */
+  .app-wrapper {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 1.1rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .btn-icon:hover { border-color: rgba(201,167,232,0.4); color: var(--accent); }
+
+  .btn-shutter {
+    flex: 1;
+    height: 56px;
+    border-radius: 16px;
+    border: 1px solid rgba(201,167,232,0.3);
+    background: linear-gradient(135deg, rgba(201,167,232,0.1), rgba(139,184,212,0.1));
+    color: var(--text);
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    font-size: 1rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.25s;
+  }
+
+  .btn-shutter:hover { background: linear-gradient(135deg, rgba(201,167,232,0.2), rgba(139,184,212,0.2)); }
+  .btn-shutter:active { transform: scale(0.98); }
+
+  .btn-small {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    font-size: 0.72rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn-small:hover { color: var(--accent); border-color: rgba(201,167,232,0.3); }
+  .btn-small.danger:hover { color: #e09090; border-color: rgba(224,144,144,0.3); }
+  .btn-small.primary { color: var(--accent); border-color: rgba(201,167,232,0.4); }
+
+  /* フルスクリーンプレビューオーバーレイ */
+  #photo-preview-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+    background: rgba(8,6,8,0.97);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    animation: fadeIn 0.2s ease;
+  }
+
+  #photo-preview-overlay.show { display: flex; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: scale(0.97); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+
+  #photo-preview-overlay .preview-img-wrap {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+    padding: 12px 12px 0;
+  }
+
+  #photo-preview-overlay img {
+    width: 100%;
+    height: 100%;
+    border-radius: 16px;
+    object-fit: contain;
+    object-position: center;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+  }
+
+  .preview-bar {
+    width: 100%;
+    display: flex;
+    gap: 12px;
+    padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, rgba(8,6,8,1) 60%, transparent);
+  }
+
+  .preview-bar .btn-cancel {
+    flex: 1;
+    height: 52px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    font-size: 0.85rem;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .preview-bar .btn-cancel:hover { border-color: rgba(232,224,240,0.2); color: var(--text); }
+
+  .preview-bar .btn-save {
+    flex: 2;
+    height: 52px;
+    border-radius: 14px;
+    border: 1px solid rgba(201,167,232,0.4);
+    background: linear-gradient(135deg, rgba(201,167,232,0.18), rgba(139,184,212,0.18));
+    color: var(--accent);
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic;
+    font-size: 1.05rem;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .preview-bar .btn-save:hover { background: linear-gradient(135deg, rgba(201,167,232,0.28), rgba(139,184,212,0.28)); }
+  .preview-bar .btn-save:active { transform: scale(0.98); }
+
+  /* 旧プレビューは非表示 */
+  #saved-preview { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">imaginary cam</div>
+  <div class="logo-sub">β</div>
+</header>
+
+<div class="app-wrapper">
+
+  <div class="mode-tabs">
+    <button class="mode-tab active" onclick="setMode('normal')" id="tab-normal">通常モード</button>
+    <button class="mode-tab" onclick="setMode('shadow')" id="tab-shadow">影モード</button>
+  </div>
+
+  <div class="camera-container" id="camera-container">
+    <video id="video" autoplay playsinline muted webkit-playsinline disablepictureinpicture disableremoteplayback></video>
+    <div class="select-hint" id="select-hint" style="display:none">タップして選択 → ドラッグで移動</div>
+    <div class="no-char-hint" id="no-char-hint">
+      <span>🫧</span>
+      <p>キャラクター画像をアップロードしてください</p>
+    </div>
+    <div class="flash" id="flash"></div>
+  </div>
+
+  <!-- Characters panel -->
+  <div class="controls">
+    <div class="section-label">キャラクター</div>
+    <div class="char-list" id="char-list"></div>
+    <div class="upload-area">
+      <input type="file" accept="image/*" id="file-input" onchange="addCharacter(event)">
+      <div class="upload-text">
+        <span>＋</span>
+        キャラクターを追加
+      </div>
+    </div>
+  </div>
+
+  <!-- Normal controls -->
+  <div class="controls" id="normal-controls">
+    <div class="section-label">表示設定</div>
+    <div class="hint">ホバーで枠を表示 → ドラッグで移動 / 四隅の●でリサイズ</div>
+  </div>
+
+  <!-- Shadow controls -->
+  <div class="controls" id="shadow-controls" style="display:none">
+    <div class="section-label">影の形</div>
+    <div class="control-row">
+      <div class="control-label">横の伸び</div>
+      <input type="range" id="shadow-scaleX" min="30" max="600" value="100" oninput="updateAllShadows()">
+      <div class="range-value" id="sx-val">1×</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">縦の伸び</div>
+      <input type="range" id="shadow-scaleY" min="50" max="400" value="150" oninput="updateAllShadows()">
+      <div class="range-value" id="sy-val">1.5×</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">傾き</div>
+      <input type="range" id="shadow-skew" min="-60" max="60" value="25" oninput="updateAllShadows()">
+      <div class="range-value" id="sk-val">25°</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">濃さ</div>
+      <input type="range" id="shadow-opacity" min="10" max="80" value="45" oninput="updateAllShadows()">
+      <div class="range-value" id="so-val">45%</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">ぼかし</div>
+      <input type="range" id="shadow-blur" min="0" max="20" value="6" oninput="updateAllShadows()">
+      <div class="range-value" id="sb-val">6px</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">色相</div>
+      <input type="range" id="shadow-hue" min="0" max="360" value="255" oninput="updateAllShadows()">
+      <div class="range-value" id="sh-val">255°</div>
+    </div>
+    <div class="control-row">
+      <div class="control-label">彩度</div>
+      <input type="range" id="shadow-sat" min="0" max="100" value="30" oninput="updateAllShadows()">
+      <div class="range-value" id="ss-val">30%</div>
+    </div>
+    <div class="hint">ドラッグ → 影の位置を移動</div>
+  </div>
+
+  <div id="saved-preview">
+    <img id="preview-img" src="" alt="撮影した写真">
+    <div class="preview-actions">
+      <button class="btn-small primary" id="download-btn" onclick="downloadPhoto()">保存</button>
+      <div id="save-hint" style="display:none; font-size:0.68rem; color:var(--muted); flex:1; line-height:1.4;">画像を長押しして保存してください</div>
+      <button class="btn-small" onclick="document.getElementById('saved-preview').style.display='none'">閉じる</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- 固定シャッターバー -->
+<div class="shutter-bar">
+  <button class="btn-icon" onclick="flipCamera()" title="カメラ切り替え">⇄</button>
+  <button class="btn-shutter" onclick="capturePhoto()">shutter</button>
+</div>
+
+<!-- 撮影後プレビューオーバーレイ -->
+<div id="photo-preview-overlay">
+  <div class="preview-img-wrap">
+    <img id="preview-full-img" src="" alt="撮影プレビュー">
+  </div>
+  <div class="preview-bar">
+    <button class="btn-cancel" onclick="closePreview()">キャンセル</button>
+    <button class="btn-save" onclick="savePhoto()">保存</button>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────
+let currentMode = 'normal';
+let facingMode  = 'user';
+let stream      = null;
+const characters    = {}; // id → { id, src, filename, opacity }
+const normalOverlays = {}; // id → DOM div
+const shadowOverlays = {}; // id → DOM div
+let charIdCounter = 0;
+const charOrder = []; // 表示順（index 0 が最背面）
+
+const video     = document.getElementById('video');
+const container = document.getElementById('camera-container');
+const noCharHint = document.getElementById('no-char-hint');
+
+// ── Camera ─────────────────────────────────────────────
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1080 }, height: { ideal: 1440 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.style.transform = facingMode === 'user' ? 'scaleX(-1)' : 'scaleX(1)';
+    video.play().catch(() => {});
+  } catch(e) {
+    alert('カメラのアクセスを許可してください');
+  }
+}
+
+function flipCamera() {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  startCamera();
+}
+
+startCamera();
+
+// ── Mode ───────────────────────────────────────────────
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('tab-normal').classList.toggle('active', mode === 'normal');
+  document.getElementById('tab-shadow').classList.toggle('active', mode === 'shadow');
+  document.getElementById('normal-controls').style.display  = mode === 'normal' ? '' : 'none';
+  document.getElementById('shadow-controls').style.display  = mode === 'shadow' ? '' : 'none';
+
+  Object.keys(characters).forEach(id => {
+    if (normalOverlays[id]) normalOverlays[id].style.display = mode === 'normal' ? '' : 'none';
+    if (shadowOverlays[id]) shadowOverlays[id].style.display = mode === 'shadow' ? '' : 'none';
+  });
+  deselectAll();
+}
+
+// ── Add / remove character ─────────────────────────────
+function addCharacter(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const id = ++charIdCounter;
+    characters[id] = { id, src: ev.target.result, filename: file.name, opacity: 1, brightness: 100, contrast: 100, saturation: 100, hueShift: 0, lightDir: 'none', lightIntensity: 30, colorTemp: 0 };
+    charOrder.push(id);
+    noCharHint.style.display = 'none';
+    createNormalOverlay(id);
+    createShadowOverlay(id);
+    setMode(currentMode);
+    applyZIndex();
+    renderCharList();
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+}
+
+function removeCharacter(id) {
+  if (normalOverlays[id]) { normalOverlays[id].remove(); delete normalOverlays[id]; }
+  if (shadowOverlays[id]) { shadowOverlays[id].remove(); delete shadowOverlays[id]; }
+  delete characters[id];
+  const oi = charOrder.indexOf(Number(id));
+  if (oi !== -1) charOrder.splice(oi, 1);
+  applyZIndex();
+  renderCharList();
+  if (Object.keys(characters).length === 0) noCharHint.style.display = '';
+}
+
+// ── Character list UI ──────────────────────────────────
+function makeLightSlider(label, min, max, value, unit, onChange) {
+  const row = document.createElement('div');
+  row.className = 'light-panel-row';
+  const lbl = document.createElement('div');
+  lbl.className = 'light-label';
+  lbl.textContent = label;
+  const sl = document.createElement('input');
+  sl.type = 'range'; sl.min = min; sl.max = max; sl.value = value;
+  sl.style.flex = '1';
+  const val = document.createElement('div');
+  val.className = 'light-val';
+  val.textContent = value + unit;
+  sl.addEventListener('input', () => {
+    val.textContent = sl.value + unit;
+    onChange(Number(sl.value));
+  });
+  row.appendChild(lbl); row.appendChild(sl); row.appendChild(val);
+  return row;
+}
+
+// charOrder に従って z-index を適用（後ろのindexほど手前）
+function applyZIndex() {
+  charOrder.forEach((id, i) => {
+    const z = 10 + i;
+    if (normalOverlays[id]) normalOverlays[id].style.zIndex = z;
+    if (shadowOverlays[id]) shadowOverlays[id].style.zIndex = z;
+  });
+}
+
+function renderCharList() {
+  const list = document.getElementById('char-list');
+  list.innerHTML = '';
+  // charOrder の逆順（手前 → 背面）で表示
+  [...charOrder].reverse().forEach((cid, listIdx) => {
+    const ch = characters[cid];
+    if (!ch) return;
+    const orderIdx = charOrder.indexOf(cid); // charOrder内の実際のindex
+    const card = document.createElement('div');
+    card.className = 'char-card';
+    card.dataset.charId = cid;
+
+    // ── top row ──
+    const row = document.createElement('div');
+    row.className = 'char-item-row';
+
+    const thumb = document.createElement('img');
+    thumb.className = 'char-thumb';
+    thumb.src = ch.src;
+
+    const name = document.createElement('div');
+    name.className = 'char-name';
+    name.textContent = ch.filename;
+
+    const opSlider = document.createElement('input');
+    opSlider.type = 'range';
+    opSlider.className = 'opacity-mini';
+    opSlider.min = 10; opSlider.max = 100; opSlider.value = Math.round(ch.opacity * 100);
+    opSlider.title = '不透明度';
+    opSlider.addEventListener('input', () => {
+      ch.opacity = opSlider.value / 100;
+      applyLight(ch.id);
+    });
+
+    // ↑↓ レイヤー移動ボタン
+    const layerBtns = document.createElement('div');
+    layerBtns.style.cssText = 'display:flex; flex-direction:column; gap:2px; flex-shrink:0;';
+
+    const upBtn = document.createElement('button');
+    upBtn.className = 'btn-expand';
+    upBtn.title = '手前へ';
+    upBtn.textContent = '▲';
+    upBtn.style.fontSize = '0.55rem';
+    upBtn.disabled = orderIdx === charOrder.length - 1;
+    upBtn.addEventListener('click', () => {
+      const i = charOrder.indexOf(ch.id);
+      if (i < charOrder.length - 1) {
+        [charOrder[i], charOrder[i+1]] = [charOrder[i+1], charOrder[i]];
+        applyZIndex();
+        renderCharList();
+      }
+    });
+
+    const downBtn = document.createElement('button');
+    downBtn.className = 'btn-expand';
+    downBtn.title = '奥へ';
+    downBtn.textContent = '▼';
+    downBtn.style.fontSize = '0.55rem';
+    downBtn.disabled = orderIdx === 0;
+    downBtn.addEventListener('click', () => {
+      const i = charOrder.indexOf(ch.id);
+      if (i > 0) {
+        [charOrder[i], charOrder[i-1]] = [charOrder[i-1], charOrder[i]];
+        applyZIndex();
+        renderCharList();
+      }
+    });
+
+    layerBtns.appendChild(upBtn);
+    layerBtns.appendChild(downBtn);
+
+    const expandBtn = document.createElement('button');
+    expandBtn.className = 'btn-expand';
+    expandBtn.title = '光・色調整';
+    expandBtn.textContent = '✦';
+    expandBtn.addEventListener('click', () => {
+      panel.classList.toggle('open');
+      expandBtn.classList.toggle('open');
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.className = 'btn-small danger';
+    delBtn.textContent = '削除';
+    delBtn.addEventListener('click', () => removeCharacter(ch.id));
+
+    row.appendChild(thumb);
+    row.appendChild(name);
+    row.appendChild(opSlider);
+    row.appendChild(layerBtns);
+    row.appendChild(expandBtn);
+    row.appendChild(delBtn);
+
+    // ── light panel ──
+    const panel = document.createElement('div');
+    panel.className = 'light-panel';
+
+    // 明るさ
+    panel.appendChild(makeLightSlider('明るさ', 30, 200, ch.brightness, '%', v => {
+      ch.brightness = v; applyLight(ch.id);
+    }));
+    // コントラスト
+    panel.appendChild(makeLightSlider('コントラスト', 50, 200, ch.contrast, '%', v => {
+      ch.contrast = v; applyLight(ch.id);
+    }));
+    // 彩度
+    panel.appendChild(makeLightSlider('彩度', 0, 200, ch.saturation, '%', v => {
+      ch.saturation = v; applyLight(ch.id);
+    }));
+    // 色温度
+    panel.appendChild(makeLightSlider('色温度', -60, 60, ch.colorTemp, '', v => {
+      ch.colorTemp = v; applyLight(ch.id);
+    }));
+    // 光の方向・強さは自動調整のみ（手動UIなし）
+    // 現在の自動推測結果を読み取り専用で表示
+    const lightInfoRow = document.createElement('div');
+    lightInfoRow.className = 'light-panel-row';
+    lightInfoRow.style.cssText = 'opacity:0.5;';
+    const lightInfoLbl = document.createElement('div');
+    lightInfoLbl.className = 'light-label';
+    lightInfoLbl.textContent = '光の方向';
+    const lightInfoVal = document.createElement('div');
+    lightInfoVal.style.cssText = 'font-size:0.7rem; color:var(--muted);';
+    const dirLabels = { none:'検出なし', top:'上から', bottom:'下から', left:'左から', right:'右から' };
+    lightInfoVal.textContent = dirLabels[ch.lightDir] || '検出なし';
+    lightInfoRow.appendChild(lightInfoLbl);
+    lightInfoRow.appendChild(lightInfoVal);
+    panel.appendChild(lightInfoRow);
+
+    // 自動調整ボタン
+    const autoRow = document.createElement('div');
+    autoRow.className = 'light-panel-row';
+    autoRow.style.cssText = 'justify-content:space-between; gap:8px; padding-top:4px; border-top:1px solid var(--border); margin-top:2px;';
+
+    const autoLabel = document.createElement('div');
+    autoLabel.className = 'light-label';
+    autoLabel.style.width = 'auto';
+    autoLabel.style.flex = '1';
+    autoLabel.textContent = '背景に合わせて自動調整';
+    autoLabel.style.color = 'rgba(232,224,240,0.5)';
+    autoLabel.style.fontSize = '0.65rem';
+
+    const autoBtn = document.createElement('button');
+    autoBtn.className = 'btn-small primary';
+    autoBtn.textContent = '自動';
+    autoBtn.addEventListener('click', () => {
+      autoAdjust(ch.id);
+      // スライダーの値をUIに反映
+      renderCharList();
+    });
+
+    const resetBtn = document.createElement('button');
+    resetBtn.className = 'btn-small';
+    resetBtn.textContent = 'リセット';
+    resetBtn.addEventListener('click', () => {
+      ch.brightness = 100; ch.contrast = 100; ch.saturation = 100;
+      ch.colorTemp = 0; ch.lightDir = 'none'; ch.lightIntensity = 0;
+      applyLight(ch.id);
+      renderCharList();
+    });
+
+    autoRow.appendChild(autoLabel);
+    autoRow.appendChild(autoBtn);
+    autoRow.appendChild(resetBtn);
+    panel.appendChild(autoRow);
+
+    // リストからキャラクターを選択
+    card.addEventListener('click', e => {
+      // ボタン・スライダー操作時は選択切り替えしない
+      if (e.target.closest('button, input')) return;
+      const target = currentMode === 'normal' ? normalOverlays[cid] : shadowOverlays[cid];
+      if (target) {
+        selectOverlay(target);
+        updateCharCards();
+      }
+    });
+
+    card.appendChild(row);
+    card.appendChild(panel);
+    list.appendChild(card);
+  });
+}
+
+// ── Normal overlay ─────────────────────────────────────
+function createNormalOverlay(id) {
+  const ch  = characters[id];
+  const el  = document.createElement('div');
+  el.className = 'char-overlay';
+  el.style.cssText = `width:160px; height:160px; left:calc(50% - 80px); top:15%;`;
+
+  // CSS filterによるハロー防止のためcanvasを使う
+  const cvs = document.createElement('canvas');
+  cvs.style.cssText = 'display:block; width:100%; height:100%; pointer-events:none;';
+  cvs.dataset.charCanvas = id;
+
+  // 画像ロード後にdivをぴったりのサイズに調整してから描画
+  const srcImg = new Image();
+  srcImg.onload = () => {
+    const contW = container.offsetWidth  || 360;
+    const contH = container.offsetHeight || 480;
+    const defaultW = Math.round(contW * 0.4);
+    const ratio    = srcImg.naturalHeight / srcImg.naturalWidth;
+    const defaultH = Math.round(defaultW * ratio);
+    el.style.width  = defaultW + 'px';
+    el.style.height = defaultH + 'px';
+    el.style.left = Math.round((contW - defaultW) / 2) + 'px';
+    el.style.top  = Math.round(contH * 0.12) + 'px';
+    // 描画サイズに合わせてcanvasの解像度を設定
+    cvs.width  = srcImg.naturalWidth;
+    cvs.height = srcImg.naturalHeight;
+    renderCharCanvas(id);
+  };
+  srcImg.src = ch.src;
+  // srcImg を character に保持
+  ch._srcImg = srcImg;
+  ch._cvs    = cvs;
+
+  const border = document.createElement('div');
+  border.className = 'char-border';
+
+  ['nw','ne','sw','se'].forEach(c => {
+    const h = document.createElement('div');
+    h.className = `resize-handle ${c}`;
+    h.dataset.corner = c;
+    el.appendChild(h);
+  });
+
+  el.appendChild(cvs);
+  el.appendChild(border);
+  container.appendChild(el);
+  normalOverlays[id] = el;
+  makeDraggable(el);
+  makeResizable(el);
+  el.classList.add('unselected');
+  selectOverlay(el);
+}
+
+// キャラクターをcanvasに直接描画（CSS filterを使わない）
+function renderCharCanvas(id) {
+  const ch = characters[id];
+  if (!ch || !ch._srcImg || !ch._cvs) return;
+  const cvs = ch._cvs;
+  const img = ch._srcImg;
+  if (!img.naturalWidth) return;
+
+  cvs.width  = img.naturalWidth;
+  cvs.height = img.naturalHeight;
+  const ctx  = cvs.getContext('2d');
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+
+  // 元画像を描画
+  ctx.globalAlpha = ch.opacity;
+  ctx.drawImage(img, 0, 0);
+  ctx.globalAlpha = 1;
+
+  // ピクセル操作で brightness / contrast / saturation / colorTemp を適用
+  const imageData = ctx.getImageData(0, 0, cvs.width, cvs.height);
+  const d = imageData.data;
+
+  const br  = ch.brightness  / 100;  // 明るさ倍率
+  const con = ch.contrast    / 100;  // コントラスト
+  const sat = ch.saturation  / 100;  // 彩度
+
+  // 色温度 → RGB オフセット
+  let rAdd = 0, bAdd = 0;
+  if (ch.colorTemp < 0) {
+    // 暖色：R↑ B↓
+    const t = Math.abs(ch.colorTemp) / 60;
+    rAdd =  30 * t;
+    bAdd = -30 * t;
+  } else if (ch.colorTemp > 0) {
+    // 寒色：R↓ B↑
+    const t = ch.colorTemp / 60;
+    rAdd = -20 * t;
+    bAdd =  30 * t;
+  }
+
+  // コントラスト用係数
+  const conFactor = con > 0 ? con : 0;
+
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i+3] === 0) continue; // 完全透明はスキップ
+
+    let r = d[i], g = d[i+1], b = d[i+2];
+
+    // 彩度
+    if (sat !== 1) {
+      const gray = 0.299*r + 0.587*g + 0.114*b;
+      r = gray + (r - gray) * sat;
+      g = gray + (g - gray) * sat;
+      b = gray + (b - gray) * sat;
+    }
+
+    // 色温度
+    r += rAdd; b += bAdd;
+
+    // 明るさ
+    r *= br; g *= br; b *= br;
+
+    // コントラスト（128を中心に伸縮）
+    if (conFactor !== 1) {
+      r = (r - 128) * conFactor + 128;
+      g = (g - 128) * conFactor + 128;
+      b = (b - 128) * conFactor + 128;
+    }
+
+    // アルファ乗算済みでないので単純クランプ
+    d[i]   = Math.max(0, Math.min(255, r));
+    d[i+1] = Math.max(0, Math.min(255, g));
+    d[i+2] = Math.max(0, Math.min(255, b));
+    // アルファは opacity で別途制御済み
+  }
+  ctx.putImageData(imageData, 0, 0);
+
+  // 光方向グラデーション（透明度に配慮してcanvasに重ねる）
+  if (ch.lightDir && ch.lightDir !== 'none' && ch.lightIntensity > 0) {
+    const li  = ch.lightIntensity / 100 * 0.5;
+    const sha = ch.lightIntensity / 100 * 0.22;
+    const bright = `rgba(255,242,210,${li.toFixed(3)})`;
+    const dark   = `rgba(10,5,30,${sha.toFixed(3)})`;
+    const w = cvs.width, h = cvs.height;
+    const grad = ctx.createLinearGradient(
+      ch.lightDir === 'right' ? w : ch.lightDir === 'left'   ? 0 : 0,
+      ch.lightDir === 'bottom'? h : ch.lightDir === 'top'    ? 0 : 0,
+      ch.lightDir === 'right' ? 0 : ch.lightDir === 'left'   ? w : 0,
+      ch.lightDir === 'bottom'? 0 : ch.lightDir === 'top'    ? h : 0
+    );
+    grad.addColorStop(0,   bright);
+    grad.addColorStop(0.6, 'rgba(0,0,0,0)');
+    grad.addColorStop(1,   dark);
+    ctx.globalCompositeOperation = 'source-atop'; // 透明部分には塗らない
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+// ── Shadow overlay ─────────────────────────────────────
+function createShadowOverlay(id) {
+  const el = document.createElement('div');
+  el.className = 'shadow-overlay';
+  el.style.cssText = `left:calc(50% - 70px); top:35%;`;
+
+  const canvas = document.createElement('canvas');
+  canvas.width  = 10;
+  canvas.height = 10;
+  el.appendChild(canvas);
+  container.appendChild(el);
+  shadowOverlays[id] = el;
+  makeDraggable(el);
+  el.classList.add('unselected');
+  renderShadow(id);
+}
+
+// ── Shadow rendering ───────────────────────────────────
+function getShadowParams() {
+  const scaleX = parseInt(document.getElementById('shadow-scaleX').value) / 100;
+  const scaleY = parseInt(document.getElementById('shadow-scaleY').value) / 100;
+  const skew   = parseInt(document.getElementById('shadow-skew').value);
+  const opVal  = parseInt(document.getElementById('shadow-opacity').value) / 100;
+  const blur   = parseInt(document.getElementById('shadow-blur').value);
+  const hue    = parseInt(document.getElementById('shadow-hue').value);
+  const sat    = parseInt(document.getElementById('shadow-sat').value);
+  document.getElementById('sx-val').textContent = scaleX.toFixed(1) + '×';
+  document.getElementById('sy-val').textContent = scaleY.toFixed(1) + '×';
+  document.getElementById('sk-val').textContent = skew + '°';
+  document.getElementById('so-val').textContent = Math.round(opVal * 100) + '%';
+  document.getElementById('sb-val').textContent = blur + 'px';
+  document.getElementById('sh-val').textContent = hue + '°';
+  document.getElementById('ss-val').textContent = sat + '%';
+  // HSL → RGB 変換
+  const l = 15; // 明度は固定（暗い影）
+  const h = hue / 360;
+  const s = sat / 100;
+  function hue2rgb(p, q, t) {
+    if (t < 0) t += 1; if (t > 1) t -= 1;
+    if (t < 1/6) return p + (q - p) * 6 * t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+    return p;
+  }
+  const q2 = l / 100 < 0.5 ? l/100 * (1 + s) : l/100 + s - l/100 * s;
+  const p2 = 2 * l/100 - q2;
+  const r = Math.round(hue2rgb(p2, q2, h + 1/3) * 255);
+  const g = Math.round(hue2rgb(p2, q2, h) * 255);
+  const b = Math.round(hue2rgb(p2, q2, h - 1/3) * 255);
+  const shadowColor = `rgb(${r},${g},${b})`;
+  return { scaleX, scaleY, skew, opVal, blur, shadowColor };
+}
+
+function renderShadow(id) {
+  const ch = characters[id];
+  if (!ch) return;
+  const el = shadowOverlays[id];
+  if (!el) return;
+  const canvas = el.querySelector('canvas');
+  const { scaleX, scaleY, skew, opVal, blur, shadowColor } = getShadowParams();
+
+  const baseW = 200, baseH = 170;
+  const w = Math.max(1, Math.round(baseW * scaleX));
+  const h = Math.max(1, Math.round(baseH * scaleY));
+  const skewRad = skew * Math.PI / 180;
+  const skewPx  = Math.tan(skewRad) * h;
+  const pad = Math.ceil(blur * 3) + 4;
+  const canvW = Math.ceil(Math.abs(w) + Math.abs(skewPx)) + pad * 2;
+  const canvH = Math.ceil(h) + pad * 2;
+
+  function drawSilhouette(img) {
+    // 1. シルエット生成
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const oct = off.getContext('2d');
+    oct.drawImage(img, 0, 0, w, h);
+    oct.globalCompositeOperation = 'source-in';
+    oct.globalAlpha = opVal;
+    oct.fillStyle = shadowColor;
+    oct.fillRect(0, 0, w, h);
+
+    // 2. 変形後の中間キャンバスに描く
+    canvas.width  = canvW;
+    canvas.height = canvH;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvW, canvH);
+    canvas.style.filter = 'none'; // CSS filterは使わない
+    ctx.save();
+    const ox = pad + (skewPx < 0 ? Math.abs(skewPx) : 0);
+    const oy = pad;
+    ctx.transform(1, 0, Math.tan(skewRad), 1, ox, oy);
+    ctx.drawImage(off, 0, 0);
+    ctx.restore();
+
+    // 3. blur > 0 のときピクセル操作でぼかす（iOS含め全環境で動作）
+    if (blur > 0) {
+      jsBoxBlur(ctx, canvW, canvH, Math.round(blur));
+    }
+  }
+
+  const img = new Image();
+  img.onload = () => drawSilhouette(img);
+  img.src = ch.src;
+  if (img.complete && img.naturalWidth > 0) drawSilhouette(img);
+}
+
+// ── 自動調整：キャラクター背後の映像を分析して色・明るさを合わせる ──
+function autoAdjust(id) {
+  const ch = characters[id];
+  if (!ch) return;
+  const el = normalOverlays[id];
+  if (!el) return;
+
+  // キャラクターの位置をカメラ映像の座標に変換
+  const contRect = container.getBoundingClientRect();
+  const cr = el.getBoundingClientRect();
+  const scaleW = (video.videoWidth  || 640) / contRect.width;
+  const scaleH = (video.videoHeight || 853) / contRect.height;
+
+  const sx = Math.max(0, Math.round((cr.left - contRect.left) * scaleW));
+  const sy = Math.max(0, Math.round((cr.top  - contRect.top)  * scaleH));
+  const sw = Math.round(cr.width  * scaleW);
+  const sh = Math.round(cr.height * scaleH);
+
+  // 映像を一時canvasに描画してサンプリング
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width  = video.videoWidth  || 640;
+  tmpCanvas.height = video.videoHeight || 853;
+  const tmpCtx = tmpCanvas.getContext('2d');
+
+  if (facingMode === 'user') {
+    tmpCtx.translate(tmpCanvas.width, 0);
+    tmpCtx.scale(-1, 1);
+  }
+  tmpCtx.drawImage(video, 0, 0, tmpCanvas.width, tmpCanvas.height);
+  if (facingMode === 'user') tmpCtx.setTransform(1,0,0,1,0,0);
+
+  // キャラクター背後の領域をサンプリング（最大100px角に縮小して取得）
+  const sampleW = Math.min(sw, 100);
+  const sampleH = Math.min(sh, 100);
+  let data;
+  try {
+    data = tmpCtx.getImageData(sx, sy, Math.max(1,sampleW), Math.max(1,sampleH)).data;
+  } catch(e) { return; }
+
+  // 平均 R/G/B/輝度 を計算
+  let totalR = 0, totalG = 0, totalB = 0, count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    totalR += data[i];
+    totalG += data[i+1];
+    totalB += data[i+2];
+    count++;
+  }
+  if (count === 0) return;
+  const avgR = totalR / count;
+  const avgG = totalG / count;
+  const avgB = totalB / count;
+
+  // 輝度（0〜255）
+  const lum = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+
+  // 明るさ調整：背景輝度に近づける（50〜160%の範囲で）
+  const targetBrightness = Math.round(Math.max(75, Math.min(125, (lum / 128) * 95)));
+
+  // 色温度：R > B なら暖色、R < B なら寒色
+  const warmth = avgR - avgB;  // -255〜255
+  const targetColorTemp = Math.round(Math.max(-35, Math.min(35, warmth / 255 * -40)));
+
+  // コントラスト：輝度分散が低い（フラットな背景）なら少し下げる
+  let variance = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const l = 0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2];
+    variance += (l - lum) ** 2;
+  }
+  variance /= count;
+  const stdDev = Math.sqrt(variance);
+  const targetContrast = stdDev < 30 ? 90 : 100;
+
+  // ── 光の方向推測 ──
+  // キャラクター周囲の四辺（外側帯）の輝度を比較して光源方向を推定
+  const vw = tmpCanvas.width;
+  const vh = tmpCanvas.height;
+  const band = 40; // サンプリング帯の幅(px)
+
+  function bandLum(x1, y1, x2, y2) {
+    const bx = Math.max(0, x1), by = Math.max(0, y1);
+    const bw = Math.max(1, Math.min(x2, vw) - bx);
+    const bh = Math.max(1, Math.min(y2, vh) - by);
+    let d;
+    try { d = tmpCtx.getImageData(bx, by, bw, bh).data; } catch(e) { return 128; }
+    let s = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      s += 0.299*d[i] + 0.587*d[i+1] + 0.114*d[i+2];
+      n++;
+    }
+    return n > 0 ? s / n : 128;
+  }
+
+  // キャラクター矩形の外側帯を4方向サンプリング
+  const lumTop    = bandLum(sx, sy - band, sx + sw, sy);
+  const lumBottom = bandLum(sx, sy + sh,   sx + sw, sy + sh + band);
+  const lumLeft   = bandLum(sx - band, sy, sx,      sy + sh);
+  const lumRight  = bandLum(sx + sw,   sy, sx + sw + band, sy + sh);
+
+  const lums = { top: lumTop, bottom: lumBottom, left: lumLeft, right: lumRight };
+  const maxDir = Object.entries(lums).reduce((a, b) => b[1] > a[1] ? b : a);
+  const minLum = Math.min(...Object.values(lums));
+  const contrast = maxDir[1] - minLum;
+
+  // 明暗差が一定以上ある場合のみ方向を設定（フラットな環境では none）
+  const detectedDir = contrast > 18 ? maxDir[0] : 'none';
+  // 光の強さは明暗差に比例（最大45%）
+  const detectedIntensity = Math.min(45, Math.round(contrast / 80 * 45));
+
+  // 値を適用
+  ch.brightness    = targetBrightness;
+  ch.colorTemp     = targetColorTemp;
+  ch.contrast      = targetContrast;
+  ch.lightDir      = detectedDir;
+  ch.lightIntensity = detectedIntensity;
+  applyLight(id);
+}
+
+function applyLight(id) {
+  renderCharCanvas(id);
+}
+
+// ── JS ボックスブラー（ctx.filter 非対応環境でも動作） ──
+// 3パス box blur で Gaussian に近似
+function jsBoxBlur(ctx, w, h, r) {
+  if (r <= 0) return;
+  const src = ctx.getImageData(0, 0, w, h);
+  const dst = ctx.createImageData(w, h);
+  const s = src.data, d = dst.data;
+  const passes = 3;
+
+  // 水平 + 垂直を passes 回繰り返す
+  let buf = new Float32Array(s);
+  for (let pass = 0; pass < passes; pass++) {
+    const tmp = new Float32Array(buf.length);
+    // 水平パス
+    for (let y = 0; y < h; y++) {
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let dx = -r; dx <= r; dx++) {
+          const x2 = Math.min(Math.max(dx, 0), w - 1);
+          sum += buf[(y * w + x2) * 4 + c];
+        }
+        for (let x = 0; x < w; x++) {
+          const addX = Math.min(x + r, w - 1);
+          const remX = Math.max(x - r - 1, 0);
+          sum += buf[(y * w + addX) * 4 + c] - buf[(y * w + remX) * 4 + c];
+          tmp[(y * w + x) * 4 + c] = sum / (r * 2 + 1);
+        }
+      }
+    }
+    // 垂直パス
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let dy = -r; dy <= r; dy++) {
+          const y2 = Math.min(Math.max(dy, 0), h - 1);
+          sum += tmp[(y2 * w + x) * 4 + c];
+        }
+        for (let y = 0; y < h; y++) {
+          const addY = Math.min(y + r, h - 1);
+          const remY = Math.max(y - r - 1, 0);
+          sum += tmp[(addY * w + x) * 4 + c] - tmp[(remY * w + x) * 4 + c];
+          buf[(y * w + x) * 4 + c] = sum / (r * 2 + 1);
+        }
+      }
+    }
+  }
+  for (let i = 0; i < buf.length; i++) d[i] = buf[i];
+  ctx.putImageData(dst, 0, 0);
+}
+
+function updateAllShadows() {
+  getShadowParams();
+  Object.keys(characters).forEach(id => renderShadow(id));
+}
+
+// ── 選択管理 ─────────────────────────────────────────────
+let selectedOverlay = null;
+
+function selectOverlay(el) {
+  if (selectedOverlay === el) return;
+  // 前の選択を解除
+  if (selectedOverlay) {
+    selectedOverlay.classList.remove('selected');
+    selectedOverlay.classList.add('unselected');
+  }
+  selectedOverlay = el;
+  if (el) {
+    el.classList.add('selected');
+    el.classList.remove('unselected');
+  }
+  updateSelectHint();
+  updateCharCards();
+}
+
+function deselectAll() {
+  if (selectedOverlay) {
+    selectedOverlay.classList.remove('selected');
+    selectedOverlay.classList.add('unselected');
+  }
+  selectedOverlay = null;
+  updateSelectHint();
+  updateCharCards();
+}
+
+// リスト側のカードのハイライトを選択状態に同期
+function updateCharCards() {
+  document.querySelectorAll('.char-card').forEach(card => {
+    const cid = Number(card.dataset.charId);
+    const overlay = currentMode === 'normal' ? normalOverlays[cid] : shadowOverlays[cid];
+    card.classList.toggle('active-char', overlay === selectedOverlay);
+  });
+}
+
+function updateSelectHint() {
+  const hint = document.getElementById('select-hint');
+  if (!hint) return;
+  const count = Object.keys(characters).length;
+  hint.style.display = count >= 2 ? '' : 'none';
+}
+
+// カメラ映像クリックで選択解除
+document.getElementById('video').addEventListener('pointerdown', e => {
+  deselectAll();
+});
+
+// ── Drag & Pinch ───────────────────────────────────────
+let isDragging = false, dragTarget = null;
+let dragStartX, dragStartY, elStartX, elStartY;
+
+// ピンチ用：各要素の進行中ポインターを追跡
+const activePointers = new Map(); // el → Map(pointerId → {x,y})
+
+function getPointers(el) {
+  if (!activePointers.has(el)) activePointers.set(el, new Map());
+  return activePointers.get(el);
+}
+
+function pinchDist(ptrs) {
+  const pts = [...ptrs.values()];
+  const dx = pts[1].x - pts[0].x;
+  const dy = pts[1].y - pts[0].y;
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+function pinchCenter(ptrs) {
+  const pts = [...ptrs.values()];
+  return { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+}
+
+// ピンチ開始時のスナップショット
+const pinchStart = new WeakMap(); // el → { dist, w, h, l, t }
+
+function makeDraggable(el) {
+  const ptrs = getPointers(el);
+
+  el.addEventListener('pointerdown', e => {
+    if (e.target.classList.contains('resize-handle')) return;
+    e.stopPropagation();
+
+    // まず選択
+    selectOverlay(el);
+
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    el.setPointerCapture(e.pointerId);
+    e.preventDefault();
+
+    if (ptrs.size === 1) {
+      // 選択中のもののみドラッグ開始
+      isDragging = true;
+      dragTarget = el;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      const rect = el.getBoundingClientRect();
+      const cont = container.getBoundingClientRect();
+      elStartX = rect.left - cont.left;
+      elStartY = rect.top  - cont.top;
+    } else if (ptrs.size === 2) {
+      // 2本指：ピンチ開始、ドラッグキャンセル
+      isDragging = false;
+      pinchStart.set(el, {
+        dist: pinchDist(ptrs),
+        w: el.offsetWidth,
+        h: el.offsetHeight,
+        l: parseFloat(el.style.left) || 0,
+        t: parseFloat(el.style.top)  || 0,
+      });
+    }
+  });
+
+  el.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    // 選択中でなければ移動しない
+    if (selectedOverlay !== el) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (ptrs.size === 1 && isDragging && dragTarget === el) {
+      // 1本指ドラッグ
+      el.style.left = (elStartX + e.clientX - dragStartX) + 'px';
+      el.style.top  = (elStartY + e.clientY - dragStartY) + 'px';
+
+    } else if (ptrs.size === 2) {
+      // 2本指ピンチ：縦横比を保ってリサイズ、中心を固定
+      const snap = pinchStart.get(el);
+      if (!snap) return;
+      const r = resizeStartH_pinch(el) / snap.w || snap.h / snap.w;
+      const ratio = snap.h / snap.w;
+      const scale = pinchDist(ptrs) / snap.dist;
+      const nw = Math.max(40, snap.w * scale);
+      const nh = nw * ratio;
+
+      // ピンチ中心を基準に位置を補正
+      const center = pinchCenter(ptrs);
+      const cont   = container.getBoundingClientRect();
+      const cx = center.x - cont.left;
+      const cy = center.y - cont.top;
+      const snapCx = snap.l + snap.w / 2;
+      const snapCy = snap.t + snap.h / 2;
+
+      el.style.width  = nw + 'px';
+      el.style.height = nh + 'px';
+      el.style.left   = (snapCx - nw / 2) + 'px';
+      el.style.top    = (snapCy - nh / 2) + 'px';
+    }
+  });
+
+  el.addEventListener('pointerup', e => {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinchStart.delete(el);
+    if (ptrs.size === 0) { isDragging = false; dragTarget = null; }
+  });
+
+  el.addEventListener('pointercancel', e => {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size === 0) { isDragging = false; dragTarget = null; }
+  });
+}
+
+// ピンチ時に現在の高さ/幅比を返すヘルパー
+function resizeStartH_pinch(el) { return el.offsetHeight; }
+
+// ── Resize ─────────────────────────────────────────────
+let isResizing = false, activeCorner = null, resizeTarget = null;
+let resizeStartX, resizeStartY, resizeStartW, resizeStartH, resizeStartL, resizeStartT;
+
+function makeResizable(el) {
+  el.querySelectorAll('.resize-handle').forEach(handle => {
+    handle.addEventListener('pointerdown', e => {
+      if (selectedOverlay !== el) { selectOverlay(el); return; }
+      isResizing   = true;
+      activeCorner = handle.dataset.corner;
+      resizeTarget = el;
+      resizeStartX = e.clientX;
+      resizeStartY = e.clientY;
+      resizeStartW = el.offsetWidth;
+      resizeStartH = el.offsetHeight;
+      resizeStartL = parseFloat(el.style.left) || 0;
+      resizeStartT = parseFloat(el.style.top)  || 0;
+      handle.setPointerCapture(e.pointerId);
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!isResizing || resizeTarget !== el) return;
+      const dx = e.clientX - resizeStartX;
+      const r  = resizeStartH / resizeStartW;
+      let nw, nh, nl, nt;
+      switch (activeCorner) {
+        case 'se': nw = Math.max(40, resizeStartW + dx); nh = nw*r; nl = resizeStartL; nt = resizeStartT; break;
+        case 'sw': nw = Math.max(40, resizeStartW - dx); nh = nw*r; nl = resizeStartL + (resizeStartW-nw); nt = resizeStartT; break;
+        case 'ne': nw = Math.max(40, resizeStartW + dx); nh = nw*r; nl = resizeStartL; nt = resizeStartT + (resizeStartH-nh); break;
+        case 'nw': nw = Math.max(40, resizeStartW - dx); nh = nw*r; nl = resizeStartL + (resizeStartW-nw); nt = resizeStartT + (resizeStartH-nh); break;
+      }
+      el.style.width  = nw + 'px';
+      el.style.height = nh + 'px';
+      el.style.left   = nl + 'px';
+      el.style.top    = nt + 'px';
+    });
+    handle.addEventListener('pointerup', () => { isResizing = false; activeCorner = null; resizeTarget = null; });
+  });
+}
+
+// ── Capture ────────────────────────────────────────────
+function capturePhoto() {
+  const contRect = container.getBoundingClientRect();
+
+  // カメラのネイティブ解像度をそのまま使い、コンテナのアスペクト比にクロップ
+  const vw = video.videoWidth  || 640;
+  const vh = video.videoHeight || 853;
+  const contAspect = contRect.width / contRect.height;
+  const vidAspect  = vw / vh;
+
+  // object-fit:cover と同じクロップ計算（ビデオ座標系）
+  let cropX, cropY, cropW, cropH;
+  if (vidAspect > contAspect) {
+    // ビデオの方が横長 → 左右をクロップ
+    cropH = vh;
+    cropW = Math.round(vh * contAspect);
+    cropX = Math.round((vw - cropW) / 2);
+    cropY = 0;
+  } else {
+    // ビデオの方が縦長 → 上下をクロップ
+    cropW = vw;
+    cropH = Math.round(vw / contAspect);
+    cropX = 0;
+    cropY = Math.round((vh - cropH) / 2);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width  = cropW;
+  canvas.height = cropH;
+  const ctx = canvas.getContext('2d');
+
+  // クロップしながらビデオを描画（ネイティブ解像度）
+  if (facingMode === 'user') {
+    ctx.translate(cropW, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else {
+    ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+  }
+
+  // コンテナ座標 → キャンバス(ネイティブ解像度)座標への変換係数
+  const sw = cropW / contRect.width;
+  const sh = cropH / contRect.height;
+
+  if (currentMode === 'normal') {
+    charOrder.forEach(cid => {
+      const ch = characters[cid]; if (!ch) return;
+      const el = normalOverlays[ch.id];
+      if (!el || el.style.display === 'none') return;
+      const cvs2 = ch._cvs;
+      if (!cvs2 || !cvs2.width) return;
+      const cr = el.getBoundingClientRect();
+      ctx.globalAlpha = ch.opacity;
+      ctx.drawImage(cvs2,
+        (cr.left - contRect.left) * sw,
+        (cr.top  - contRect.top)  * sh,
+        cr.width  * sw,
+        cr.height * sh);
+      ctx.globalAlpha = 1;
+    });
+  } else {
+    charOrder.forEach(cid => {
+    const ch = characters[cid]; if (!ch) return;
+      const el = shadowOverlays[ch.id];
+      if (!el || el.style.display === 'none') return;
+      const sc = el.querySelector('canvas');
+      const sr = el.getBoundingClientRect();
+      // blur はピクセルデータに焼き込み済みなのでそのまま描画できる
+      ctx.drawImage(sc,
+        (sr.left - contRect.left) * sw,
+        (sr.top  - contRect.top)  * sh,
+        sc.width  * sw,
+        sc.height * sh);
+    });
+  }
+
+  const flash = document.getElementById('flash');
+  flash.classList.remove('animate');
+  void flash.offsetWidth;
+  flash.classList.add('animate');
+
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.97);
+  document.getElementById('preview-full-img').src = dataUrl;
+  document.getElementById('photo-preview-overlay').classList.add('show');
+}
+
+function closePreview() {
+  document.getElementById('photo-preview-overlay').classList.remove('show');
+  document.getElementById('preview-full-img').src = '';
+}
+
+async function savePhoto() {
+  const src = document.getElementById('preview-full-img').src;
+  if (!src) return;
+
+  const filename = 'imaginary_cam_' + Date.now() + '.jpg';
+
+  // iOSかどうかを判定
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+
+  try {
+    const res  = await fetch(src);
+    const blob = await res.blob();
+
+    if (isIOS) {
+      // iOS Safari → Web Share API で共有シートを開く
+      const file = new File([blob], filename, { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'imaginary cam' });
+        closePreview();
+        return;
+      }
+    }
+
+    // PC / Android → Blob URLで直接ダウンロード
+    const url = URL.createObjectURL(blob);
+    const a   = document.createElement('a');
+    a.href     = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    closePreview();
+
+  } catch(err) {
+    if (err.name !== 'AbortError') {
+      window.open(src, '_blank');
+    }
+  }
+}
+
+setMode('normal');
+</script>
+</body>
+</html>
